@@ -1,0 +1,13 @@
+node_modules/
+.env
+.env.*.local
+client/dist/
+server/uploads/
+.DS_Store
+*.log
+coverage/
+
+# Persistent uploaded PDFs (configure a durable volume in production)
+server/storage/pdfs/*
+!server/storage/pdfs/.gitkeep
+docs
