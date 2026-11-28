@@ -11,6 +11,7 @@
     "dev:api": "npm run dev -w server",
     "dev:web": "npm run dev -w client",
     "build": "npm run build -w client",
+    "railway:build": "npm install && npm run build",
     "start": "npm run start -w server",
     "test": "npm run test -w server"
   },

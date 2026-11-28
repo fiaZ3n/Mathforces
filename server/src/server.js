@@ -13,7 +13,7 @@ async function start() {
   await connectDB();
   await bootstrapAdmins();
   startLifecycleJobs();
-  app.listen(port, () => console.log(`Mathforces API listening on port ${port}`));
+  app.listen(port, '0.0.0.0', () => console.log(`Mathforces app listening on 0.0.0.0:${port}`));
 }
 
 start().catch((error) => {

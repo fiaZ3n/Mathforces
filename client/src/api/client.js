@@ -1,7 +1,8 @@
 import axios from 'axios';
 
 const api = axios.create({
-  baseURL: import.meta.env.DEV ? '/api' : (import.meta.env.VITE_API_URL || '/api'),
+  // Frontend and API share one origin in production; Vite proxies /api during local development.
+  baseURL: '/api',
   withCredentials: true,
 });
 
