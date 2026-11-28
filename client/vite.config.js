@@ -10,6 +10,10 @@ export default defineConfig(({ mode }) => {
     server: {
       port: 5173,
       headers: { 'Cross-Origin-Opener-Policy': 'same-origin-allow-popups' },
+      allowedHosts: [
+      'mathforces-web-production.up.railway.app',
+      'mathforces.fahmida.tech',
+    ],
       proxy: { '/api': { target: env.VITE_DEV_API_TARGET || `http://127.0.0.1:${apiPort}`, changeOrigin: true } },
     },
   };
