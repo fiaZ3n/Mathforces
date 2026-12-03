@@ -1,5 +1,5 @@
 export function getAllowedClientOrigins() {
-  const configured = process.env.CLIENT_URL || 'http://localhost:5173';
+  const configured = process.env.CLIENT_URL || 'http://localhost:8080';
   return configured
     .split(',')
     .map((value) => value.trim())

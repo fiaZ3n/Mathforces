@@ -4,7 +4,7 @@ import { connectDB } from './config/db.js';
 import { bootstrapAdmins } from './utils/bootstrapAdmins.js';
 import { startLifecycleJobs } from './utils/contestLifecycle.js';
 
-const port = Number(process.env.PORT || 5001);
+const port = Number(process.env.PORT || 8080);
 
 async function start() {
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {

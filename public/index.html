@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#05070a">
+  <!-- SEO_HEAD -->
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%2314171d' stroke='%23bcb0d2'/%3E%3Ctext x='20' y='28' text-anchor='middle' font-size='26' fill='white'%3E%CE%A3%3C/text%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app-config.js"></script>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <header class="topbar">
+    <a class="brand" href="/" data-link><span class="brand-mark">Σ</span><span>Mathforces</span></a>
+    <nav id="main-nav" class="main-nav" aria-label="Main navigation">
+      <a href="/" data-link>Home</a>
+      <a href="/app/questions" data-link>Problems</a>
+      <a href="/app/contests" data-link>Contests</a>
+      <a href="/app/contributions" data-link>Contribute</a>
+      <a href="/app/olympiad" data-link>Olympiad archive</a>
+    </nav>
+    <div class="top-actions" id="top-actions">
+      <a class="text-link" href="/login" data-link>Sign in</a>
+      <a class="button button-primary button-small" href="/register" data-link>Create account</a>
+    </div>
+    <button class="menu-toggle" id="menu-toggle" aria-label="Toggle navigation">☰</button>
+  </header>
+  <main id="app">
+    <section class="hero landing-hero">
+      <div class="hero-content">
+        <div class="eyebrow">TRACK · ANALYZE · IMPROVE · GO BEYOND</div>
+        <h1>Mathematics is<br><em>without limits.</em></h1>
+        <p>Find your next challenge, sharpen your intuition, and turn every solution into forward momentum.</p>
+        <div class="hero-actions">
+          <a class="button button-primary" href="/register" data-link>Start your journey</a>
+          <a class="button button-quiet" href="/app/contests" data-link>Explore contests</a>
+        </div>
+        <div class="hero-footnote"><span>THE MATHEMATICAL FRONTIER</span><span>01 / 04</span></div>
+      </div>
+      <div class="hero-side-note"><span>01</span><p>Think deeply.<br>Go further.</p></div>
+    </section>
+    <div class="container landing-content">
+      <section class="landing-intro">
+        <div><div class="eyebrow">YOUR MATHEMATICAL JOURNEY</div><h2>One platform.<br><em>Infinite ways</em> to grow.</h2></div>
+        <p>From focused practice to competitive problem solving, Mathforces brings your mathematical work into one connected space.</p>
+      </section>
+    </div>
+  </main>
+  <footer class="footer">
+    <div><a class="brand" href="/" data-link><span class="brand-mark">Σ</span><span>Mathforces</span></a><p>Think bigger. Go beyond.</p></div>
+    <div class="footer-links"><a href="/app/contributions" data-link>Contribute</a><a href="/terms" data-link>Terms</a><a href="/privacy" data-link>Privacy</a><a href="/community-guidelines" data-link>Guidelines</a></div>
+    <small>© <span id="year"></span> Mathforces</small>
+  </footer>
+</body>
+</html>

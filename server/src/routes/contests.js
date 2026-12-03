@@ -21,6 +21,19 @@ router.get('/', asyncHandler(async (req, res) => {
   res.json({ contests: contests.map(({ participants = [], ...contest }) => ({ ...contest, participantCount: participants.length })) });
 }));
 
+// Public, SEO-safe contest details. Never exposes participant lists, questions or submissions.
+router.get('/public/:id', asyncHandler(async (req, res) => {
+  const contest = await Contest.findById(req.params.id).populate('createdBy', 'name username avatarUrl');
+  if (!contest) return res.status(404).json({ message: 'Contest not found.' });
+  res.json({ contest: {
+    _id: contest._id, title: contest.title, description: contest.description, kind: contest.kind,
+    startAt: contest.startAt, durationMinutes: contest.durationMinutes, status: contest.status,
+    rules: contest.rules, isRated: contest.isRated, resultsStatus: contest.resultsStatus,
+    participantCount: contest.participants.length, questionCount: contest.questions.length,
+    maxMarks: contest.maxMarks, createdBy: contest.createdBy,
+  } });
+}));
+
 router.get('/:id/my-submission', protect, asyncHandler(async (req, res) => {
   const submission = await Submission.findOne({ contest: req.params.id, participant: req.user._id }).populate('answers.question', 'title points');
   const contest = await Contest.findById(req.params.id).select('resultsStatus participants');

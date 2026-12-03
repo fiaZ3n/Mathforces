@@ -9,7 +9,7 @@ function getClient() {
 const from = () => process.env.RESEND_FROM_EMAIL || 'Mathforces <onboarding@resend.dev>';
 const brand = '#c9c0e8';
 const escapeHtml = (value = '') => String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const baseUrl = () => (process.env.EMAIL_VERIFICATION_URL || String(process.env.CLIENT_URL || 'http://localhost:5173').split(',')[0]).trim().replace(/\/$/, '');
+const baseUrl = () => (process.env.EMAIL_VERIFICATION_URL || String(process.env.CLIENT_URL || 'http://localhost:8080').split(',')[0]).trim().replace(/\/$/, '');
 function shell({ eyebrow = 'ACCOUNT SECURITY', title, intro, body, footer = 'If you did not make this change, secure your account immediately.' }) {
   return `<!doctype html><html><body style="margin:0;background:#0c0d10;padding:32px 12px;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;color:#f3f2ef"><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center"><table role="presentation" width="600" cellspacing="0" cellpadding="0" style="max-width:600px;width:100%;background:#17191f;border:1px solid #343740;border-radius:18px;overflow:hidden"><tr><td style="padding:28px 34px;border-bottom:1px solid #343740"><div style="font-size:13px;letter-spacing:3px;font-weight:800;color:${brand}">Σ MATHFORCES</div><div style="font-size:10px;letter-spacing:2px;color:#8f96a3;margin-top:8px">${eyebrow}</div></td></tr><tr><td style="padding:36px 34px 24px"><h1 style="font-size:27px;line-height:1.25;margin:0 0 14px;color:#fff">${title}</h1><p style="font-size:15px;line-height:1.75;color:#c4c8d0;margin:0 0 22px">${intro}</p>${body}<p style="font-size:12px;line-height:1.7;color:#8f96a3;margin:28px 0 0">${footer}</p></td></tr><tr><td style="padding:20px 34px;border-top:1px solid #343740;color:#818895;font-size:11px;line-height:1.6">Mathforces · Solve · Compete · Improve · Beyond Boundaries<br>This is an automated security message. Please do not reply.</td></tr></table></td></tr></table></body></html>`;
 }
@@ -44,4 +44,9 @@ export async function sendEmailChangeConfirmation(user, newEmail, token) {
 }
 export async function sendEmailChangedNotice(user, oldEmail, newEmail) {
   return send({ to: oldEmail, subject: 'Your Mathforces account email was changed', html: shell({ eyebrow: 'ACCOUNT EMAIL UPDATED', title: 'Your account email was changed.', intro: `The email address on your Mathforces account was changed from ${escapeHtml(oldEmail)} to ${escapeHtml(newEmail)}.`, body: '<p style="color:#c4c8d0;font-size:13px;line-height:1.7">If you requested this change, no further action is needed. If not, contact the Mathforces team immediately.</p>' }), text: `Your Mathforces account email was changed from ${oldEmail} to ${newEmail}. If this was not you, contact support.` });
+}
+
+export async function sendPasswordResetEmail(user, token) {
+  const link = `${baseUrl()}/reset-password?token=${encodeURIComponent(token)}`;
+  return send({ to: user.email, subject: 'Reset your Mathforces password', html: shell({ eyebrow: 'PASSWORD RECOVERY', title: 'Reset your password.', intro: `Hi ${escapeHtml(user.name)}, we received a request to reset the password for your Mathforces account.`, body: button(link, 'Choose a new password'), footer: 'This one-time link expires in 30 minutes. If you did not request a reset, ignore this email; your password will remain unchanged.' }), text: `Reset your Mathforces password: ${link} (expires in 30 minutes). If you did not request this, ignore this email.` });
 }

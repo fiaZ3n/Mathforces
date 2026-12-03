@@ -1,24 +1,30 @@
 {
-  "name": "mathforces-platform",
-  "version": "1.0.0",
+  "name": "mathforces-nodejs",
+  "version": "2.0.0",
   "private": true,
-  "workspaces": [
-    "client",
-    "server"
-  ],
+  "type": "module",
+  "description": "Mathforces - a single-service Node.js mathematics platform with a vanilla JavaScript frontend.",
+  "engines": { "node": ">=20.0.0" },
   "scripts": {
-    "dev": "concurrently -n API,WEB -c blue,magenta \"npm run dev -w server\" \"npm run dev -w client\"",
-    "dev:api": "npm run dev -w server",
-    "dev:web": "npm run dev -w client",
-    "build": "npm run build -w client",
-    "railway:build": "npm install && npm run build",
-    "start": "npm run start -w server",
-    "test": "npm run test -w server"
+    "start": "node server/src/server.js",
+    "dev": "node --watch server/src/server.js",
+    "test": "node --test server/tests/*.test.js",
+    "check": "node scripts/check.js"
   },
-  "devDependencies": {
-    "concurrently": "^9.1.2"
-  },
-  "engines": {
-    "node": ">=20"
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "cloudinary": "^2.11.0",
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.22.3",
+    "express-rate-limit": "^8.7.5",
+    "google-auth-library": "^9.15.1",
+    "helmet": "^8.0.0",
+    "jsonwebtoken": "^9.0.2",
+    "mongoose": "^8.24.11",
+    "morgan": "^1.10.0",
+    "multer": "^2.5.0",
+    "resend": "^4.1.2"
   }
 }

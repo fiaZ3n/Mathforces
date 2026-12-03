@@ -8,6 +8,7 @@ const questionSchema = new mongoose.Schema({
   correctOption: { type: String, default: '', select: false },
   referenceApproach: { type: String, default: '', maxlength: 12000, select: false },
   topic: { type: String, default: 'General', trim: true },
+  tags: [{ type: String, trim: true, lowercase: true }],
   difficulty: { type: String, enum: ['Easy', 'Medium', 'Hard'], default: 'Medium' },
   points: { type: Number, default: 10, min: 0 },
   source: { type: String, default: 'Community' },

@@ -1,7 +1,7 @@
 import jwt from 'jsonwebtoken';
 
-export function issueToken(userId) {
-  return jwt.sign({ sub: userId.toString() }, process.env.JWT_SECRET, { expiresIn: process.env.JWT_EXPIRES_IN || '7d' });
+export function issueToken(userId, tokenVersion = 0) {
+  return jwt.sign({ sub: userId.toString(), ver: tokenVersion }, process.env.JWT_SECRET, { expiresIn: process.env.JWT_EXPIRES_IN || '7d' });
 }
 
 export function setAuthCookie(res, token) {

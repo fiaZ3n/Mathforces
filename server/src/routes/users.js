@@ -16,13 +16,23 @@ const router = express.Router();
 const cleanUser = (user, includePrivate = false) => {
   const obj = user.toObject ? user.toObject() : { ...user };
   const fields = ['_id', 'name', 'username', 'institution', 'department', 'avatarUrl', 'bio', 'profileVisibility', 'points', 'solvedProblems', 'contestsParticipated', 'contributionPoints', 'createdAt'];
-  if (includePrivate) fields.push('email', 'phone', 'gender', 'role', 'profileCompleted');
+  if (includePrivate) fields.push('email', 'phone', 'gender', 'role', 'permissions', 'accountStatus', 'profileCompleted');
   const result = Object.fromEntries(fields.filter((field) => obj[field] !== undefined).map((field) => [field, obj[field]]));
   if (includePrivate) result.profileCompleted = isProfileComplete(user);
   return result;
 };
 
 router.get('/me', protect, (req, res) => res.json({ user: cleanUser(req.user, true) }));
+
+router.delete('/me', protect, asyncHandler(async (req, res) => {
+  const password = String(req.body.password || '');
+  const full = await User.findById(req.user._id).select('+password');
+  if (full?.password && (!password || !(await full.comparePassword(password)))) return res.status(401).json({ message: 'Enter your current password to confirm account deletion.' });
+  if (req.user.avatarPublicId) await cloudinary.uploader.destroy(req.user.avatarPublicId).catch(() => {});
+  req.user.accountStatus = 'deleted'; req.user.deletedAt = new Date(); req.user.tokenVersion = (req.user.tokenVersion || 0) + 1; req.user.email = `deleted-${req.user._id}@deleted.mathforces.invalid`; req.user.username = `deleted_${String(req.user._id).slice(-12)}`; req.user.name = 'Deleted account'; req.user.bio = ''; req.user.phone = ''; req.user.institution = ''; req.user.department = ''; req.user.gender = 'Prefer not to say'; req.user.profileVisibility = 'private'; req.user.activityLog = []; req.user.avatarUrl = ''; req.user.avatarPublicId = ''; req.user.googleId = undefined; req.user.password = undefined; req.user.bookmarks = []; req.user.questionProgress = []; await req.user.save();
+  res.clearCookie('mf_token', { httpOnly: true, sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax', secure: process.env.NODE_ENV === 'production', path: '/' });
+  res.json({ message: 'Your account has been deactivated and personal profile details anonymized.' });
+}));
 
 router.patch('/me/profile', protect, asyncHandler(async (req, res) => {
   const allowed = ['name', 'username', 'institution', 'phone', 'gender', 'department', 'bio', 'profileVisibility'];
@@ -82,18 +92,20 @@ router.get('/me/stats', protect, asyncHandler(async (req, res) => {
     Submission.countDocuments({ participant: req.user._id }),
     Contribution.countDocuments({ contributor: req.user._id, status: 'published' }),
     Contest.find({ participants: req.user._id }).sort({ startAt: -1 }).limit(5).select('title kind startAt status resultsStatus'),
-    MCQAttempt.find({ user: req.user._id, isCorrect: true }).select('createdAt question').lean(),
-    Submission.find({ participant: req.user._id, status: 'graded', totalMarks: { $gt: 0 } }).select('submittedAt').lean(),
+    MCQAttempt.find({ user: req.user._id, isCorrect: true }).select('createdAt question').populate('question', 'topic tags'),
+    Submission.find({ participant: req.user._id, status: 'graded', totalMarks: { $gt: 0 } }).select('submittedAt answers').populate('answers.question', 'topic tags'),
   ]);
-  const days = Array.from({ length: 7 }, (_, index) => { const date = new Date(); date.setUTCHours(0,0,0,0); date.setUTCDate(date.getUTCDate() - (6 - index)); return date.toISOString().slice(0,10); });
+  const days = Array.from({ length: 84 }, (_, index) => { const date = new Date(); date.setUTCHours(0,0,0,0); date.setUTCDate(date.getUTCDate() - (83 - index)); return date.toISOString().slice(0,10); });
   const solvedByDay = new Map();
   const solvedKeys = new Set();
-  for (const attempt of mcqAttempts) { const day = new Date(attempt.createdAt).toISOString().slice(0,10); const key = `${day}:${attempt.question}`; if (!solvedKeys.has(key)) { solvedKeys.add(key); solvedByDay.set(day, (solvedByDay.get(day) || 0) + 1); } }
-  for (const submission of gradedSubmissions) { const day = new Date(submission.submittedAt).toISOString().slice(0,10); const key = `${day}:contest-${submission._id}`; if (!solvedKeys.has(key)) { solvedKeys.add(key); solvedByDay.set(day, (solvedByDay.get(day) || 0) + 1); } }
+  const tagSolved = new Map();
+  const tagKeys = new Set();
+  for (const attempt of mcqAttempts) { const day = new Date(attempt.createdAt).toISOString().slice(0,10); const qid = String(attempt.question?._id || attempt.question); const key = `${day}:${qid}`; if (!solvedKeys.has(key)) { solvedKeys.add(key); solvedByDay.set(day, (solvedByDay.get(day) || 0) + 1); } const topics = attempt.question?.tags?.length ? attempt.question.tags : [attempt.question?.topic || 'General']; if (!tagKeys.has(qid)) { tagKeys.add(qid); for (const topic of topics) tagSolved.set(topic, (tagSolved.get(topic) || 0) + 1); } }
+  for (const submission of gradedSubmissions) { const day = new Date(submission.submittedAt).toISOString().slice(0,10); const key = `${day}:contest-${submission._id}`; if (!solvedKeys.has(key)) { solvedKeys.add(key); solvedByDay.set(day, (solvedByDay.get(day) || 0) + 1); } for (const answer of submission.answers || []) { if (Number(answer.marksAwarded) > 0) { const qid = String(answer.question?._id || answer.question); const topics = answer.question?.tags?.length ? answer.question.tags : [answer.question?.topic || 'General']; const tagKey = `contest:${submission._id}:${qid}`; if (!tagKeys.has(tagKey)) { tagKeys.add(tagKey); for (const topic of topics) tagSolved.set(topic, (tagSolved.get(topic) || 0) + 1); } } } }
   const activityByDay = new Map(req.user.activityLog.map((item) => [item.date, item.activeSeconds]));
   const weeklyActivity = days.map((date) => ({ date, activeMinutes: Math.round((activityByDay.get(date) || 0) / 60), solved: solvedByDay.get(date) || 0 }));
   const activeSecondsTotal = req.user.activityLog.reduce((sum, item) => sum + item.activeSeconds, 0);
-  res.json({ stats: { submissionCount, contributionCount, points: req.user.points, solvedProblems: req.user.solvedProblems, contestsParticipated: req.user.contestsParticipated, badge: badgeForSafe(req.user.points), recentContests, weeklyActivity, activeSecondsTotal } });
+  res.json({ stats: { submissionCount, contributionCount, points: req.user.points, solvedProblems: req.user.solvedProblems, contestsParticipated: req.user.contestsParticipated, badge: badgeForSafe(req.user.points), recentContests, weeklyActivity, tagHeatmap: [...tagSolved.entries()].map(([topic, solved]) => ({ topic, solved })).sort((a, b) => b.solved - a.solved), activeSecondsTotal } });
 }));
 
 function badgeForSafe(points) {

@@ -8,7 +8,7 @@ import { randomAvatar } from '../utils/avatars.js';
 import { isProfileComplete } from '../utils/profile.js';
 import { getAllowedClientOrigins } from '../config/origins.js';
 import { createHash, randomBytes } from 'node:crypto';
-import { sendVerificationEmail, sendVerificationCompletedEmail, sendLoginAlert, sendPasswordChangedEmail, sendEmailChangeConfirmation, sendEmailChangedNotice } from '../utils/email.js';
+import { sendVerificationEmail, sendVerificationCompletedEmail, sendLoginAlert, sendPasswordChangedEmail, sendEmailChangeConfirmation, sendEmailChangedNotice, sendPasswordResetEmail } from '../utils/email.js';
 
 const router = express.Router();
 const getGoogleClient = () => new OAuth2Client(
@@ -59,10 +59,11 @@ router.post('/login', asyncHandler(async (req, res) => {
   if (!identifier || !password) return res.status(400).json({ message: 'Enter your username/email and password.' });
   const user = await User.findOne({ $or: [{ email: String(identifier).toLowerCase() }, { username: String(identifier).toLowerCase() }] }).select('+password');
   if (!user || !(await user.comparePassword(password))) return res.status(401).json({ message: 'Incorrect username/email or password.' });
+  if (user.accountStatus === 'suspended' || user.accountStatus === 'deleted') return res.status(403).json({ message: 'This account is not currently available. Contact Mathforces support.' });
   user.lastActiveAt = new Date();
   user.profileCompleted = isProfileComplete(user);
   await user.save();
-  setAuthCookie(res, issueToken(user._id));
+  setAuthCookie(res, issueToken(user._id, user.tokenVersion || 0));
   sendLoginAlert(user, { ip: req.ip, userAgent: req.get('user-agent'), method: 'Password' }).catch((error) => console.error('Login alert email failed:', error.message));
   res.json({ user: publicUser(user) });
 }));
@@ -72,7 +73,7 @@ router.post('/google', asyncHandler(async (req, res) => {
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
   if (!clientId || !clientSecret) {
     return res.status(503).json({
-      message: 'Google sign-in is not configured. Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in the server .env, and set VITE_GOOGLE_CLIENT_ID to the same client ID.',
+      message: 'Google sign-in is not configured. Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in the server .env, and use the same client ID for the browser Google Identity Services integration.',
     });
   }
 
@@ -142,10 +143,11 @@ router.post('/google', asyncHandler(async (req, res) => {
     if (!user.avatarUrl) user.avatarUrl = randomAvatar(user.username);
     user.lastActiveAt = new Date();
   }
+  if (user.accountStatus === 'suspended' || user.accountStatus === 'deleted') return res.status(403).json({ message: 'This account is not currently available. Contact Mathforces support.' });
   user.profileCompleted = isProfileComplete(user);
   await user.save();
 
-  setAuthCookie(res, issueToken(user._id));
+  setAuthCookie(res, issueToken(user._id, user.tokenVersion || 0));
   sendLoginAlert(user, { ip: req.ip, userAgent: req.get('user-agent'), method: 'Google' }).catch((error) => console.error('Login alert email failed:', error.message));
   res.json({ user: publicUser(user) });
 }));
@@ -179,6 +181,34 @@ router.post('/resend-verification', asyncHandler(async (req, res) => {
   res.json({ message: 'If an unverified account exists for that address, a new verification email has been sent.' });
 }));
 
+router.post('/request-password-reset', asyncHandler(async (req, res) => {
+  const email = String(req.body.email || '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) return res.status(400).json({ message: 'Enter a valid email address.' });
+  const user = await User.findOne({ email, accountStatus: 'active' }).select('+passwordResetTokenHash +passwordResetExpiresAt');
+  if (user) {
+    const raw = randomBytes(32).toString('hex');
+    user.passwordResetTokenHash = createHash('sha256').update(raw).digest('hex');
+    user.passwordResetExpiresAt = new Date(Date.now() + 30 * 60 * 1000);
+    await user.save();
+    try { await sendPasswordResetEmail(user, raw); } catch (error) { console.error('Password reset email failed:', error.message); }
+  }
+  res.json({ message: 'If an active account exists for that email, a password reset link has been sent.' });
+}));
+
+router.post('/reset-password', asyncHandler(async (req, res) => {
+  const token = String(req.body.token || '');
+  const password = req.body.password;
+  if (!/^[a-f0-9]{64}$/i.test(token)) return res.status(400).json({ message: 'This password reset link is invalid or expired.' });
+  if (typeof password !== 'string' || password.length < 8 || Buffer.byteLength(password, 'utf8') > 72) return res.status(400).json({ message: 'Password must be at least 8 characters and no more than 72 UTF-8 bytes.' });
+  const hash = createHash('sha256').update(token).digest('hex');
+  const user = await User.findOne({ passwordResetTokenHash: hash, passwordResetExpiresAt: { $gt: new Date() }, accountStatus: 'active' }).select('+password +passwordResetTokenHash +passwordResetExpiresAt');
+  if (!user) return res.status(400).json({ message: 'This password reset link is invalid or expired. Request a new one.' });
+  user.password = password; user.passwordResetTokenHash = undefined; user.passwordResetExpiresAt = null; user.tokenVersion = (user.tokenVersion || 0) + 1;
+  await user.save();
+  sendPasswordChangedEmail(user).catch(error => console.error('Password reset notice failed:', error.message));
+  res.json({ message: 'Password reset successfully. Sign in with your new password.' });
+}));
+
 router.post('/change-password', protect, asyncHandler(async (req, res) => {
   const { currentPassword, newPassword } = req.body;
   if (typeof currentPassword !== 'string' || typeof newPassword !== 'string') return res.status(400).json({ message: 'Enter your current and new password.' });
@@ -187,7 +217,9 @@ router.post('/change-password', protect, asyncHandler(async (req, res) => {
   if (!user.password) return res.status(400).json({ message: 'This account uses Google sign-in and does not have a password yet.' });
   if (!(await user.comparePassword(currentPassword))) return res.status(401).json({ message: 'Your current password is incorrect.' });
   user.password = newPassword;
+  user.tokenVersion = (user.tokenVersion || 0) + 1;
   await user.save();
+  setAuthCookie(res, issueToken(user._id, user.tokenVersion));
   sendPasswordChangedEmail(user).catch((error) => console.error('Password-change email failed:', error.message));
   res.json({ message: 'Password changed successfully. A security notification has been sent to your email.' });
 }));
