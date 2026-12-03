@@ -72,8 +72,9 @@ router.get('/', asyncHandler(async (req, res) => {
 router.get('/numina', asyncHandler(async (req, res) => {
   const base = 'https://datasets-server.huggingface.co';
   const dataset = process.env.NUMINA_HF_DATASET || 'project-numina/NuminaMath-CoT';
-  const offset = Math.max(0, Math.min(859000, (Number(req.query.page) - 1 || 0) * 20));
-  const length = 100;
+  const page = Math.max(1, Math.min(43000, Number.parseInt(req.query.page, 10) || 1));
+  const length = 20;
+  const offset = Math.max(0, Math.min(859000, (page - 1) * length));
   const url = new URL(`${base}/filter`);
   url.searchParams.set('dataset', dataset);
   url.searchParams.set('config', process.env.NUMINA_HF_CONFIG || 'default');
@@ -95,7 +96,7 @@ router.get('/numina', asyncHandler(async (req, res) => {
     solutions: row.solution ? [row.solution] : [],
     attribution: 'NuminaMath CoT · Project Numina · Apache-2.0',
   }));
-  res.json({ problems, total: data.num_rows_total || null, hasMore: offset + length < (data.num_rows_total || 859000), page: Number(req.query.page) || 1, source: 'NuminaMath CoT' });
+  res.json({ problems, total: data.num_rows_total || null, hasMore: offset + length < (data.num_rows_total || 859000), page, source: 'NuminaMath CoT' });
 }));
 
 

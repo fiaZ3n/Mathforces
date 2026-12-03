@@ -1,4 +1,5 @@
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import Contest from '../models/Contest.js';
 import Question from '../models/Question.js';
 import Submission from '../models/Submission.js';
@@ -12,6 +13,59 @@ import cloudinary from '../config/cloudinary.js';
 import { submissionWindowStatus } from '../utils/deadline.js';
 
 const router = express.Router();
+
+const hostContestLimit = rateLimit({ windowMs: 60 * 60 * 1000, limit: 6, standardHeaders: true, legacyHeaders: false, message: { message: 'Contest creation limit reached. Please try again later.' } });
+
+router.post('/', hostContestLimit, protect, asyncHandler(async (req, res) => {
+  const { title, description, kind, startAt, durationMinutes, isRated, questions = [] } = req.body || {};
+  if (typeof title !== 'string' || title.trim().length < 4 || title.trim().length > 160) {
+    return res.status(400).json({ message: 'Contest title must be between 4 and 160 characters.' });
+  }
+  if (!startAt || !Number.isFinite(Number(durationMinutes)) || Number(durationMinutes) < 1 || Number(durationMinutes) > 1440) {
+    return res.status(400).json({ message: 'Choose a valid future start time and a duration between 1 and 1,440 minutes.' });
+  }
+  const startDate = new Date(startAt);
+  if (Number.isNaN(startDate.getTime()) || startDate <= new Date()) {
+    return res.status(400).json({ message: 'Contest start time must be in the future.' });
+  }
+  if (!Array.isArray(questions) || questions.length < 1 || questions.length > 30) {
+    return res.status(400).json({ message: 'A contest must contain between 1 and 30 problems.' });
+  }
+  const normalized = [];
+  for (const [index, raw] of questions.entries()) {
+    const q = raw || {};
+    const qTitle = String(q.title || '').trim();
+    const statement = String(q.statement || '').trim();
+    const type = q.type === 'mcq' ? 'mcq' : 'written';
+    const points = Number(q.points ?? 100);
+    if (!qTitle || qTitle.length > 180 || !statement || statement.length > 15000 || !Number.isFinite(points) || points < 1 || points > 100000) {
+      return res.status(400).json({ message: `Problem ${index + 1} has invalid title, statement, or points.` });
+    }
+    const options = type === 'mcq' && Array.isArray(q.options) ? q.options.map((option) => ({ label: String(option?.label || '').trim().toUpperCase(), text: String(option?.text || '').trim() })).filter((option) => /^[A-H]$/.test(option.label) && option.text).slice(0, 8) : [];
+    const correctOption = type === 'mcq' ? String(q.correctOption || '').trim().toUpperCase() : '';
+    if (type === 'mcq' && (options.length < 2 || new Set(options.map((option) => option.label)).size !== options.length || !options.some((option) => option.label === correctOption))) {
+      return res.status(400).json({ message: `MCQ ${index + 1} needs at least two unique options and a matching correct option.` });
+    }
+    normalized.push({ title: qTitle, statement, type, options, correctOption, topic: String(q.topic || 'General').trim().slice(0, 80) || 'General', difficulty: ['Easy', 'Medium', 'Hard'].includes(q.difficulty) ? q.difficulty : 'Medium', points });
+  }
+  const contest = await Contest.create({
+    title: title.trim(), description: String(description || '').slice(0, 5000),
+    kind: ['contest', 'exam', 'event'].includes(kind) ? kind : 'contest',
+    startAt: startDate, durationMinutes: Number(durationMinutes), isRated: Boolean(isRated),
+    createdBy: req.user._id, status: 'scheduled', resultsStatus: 'not_started',
+  });
+  try {
+    const created = await Question.insertMany(normalized.map((q) => ({ ...q, source: contest.title, sourceContest: contest._id, createdBy: req.user._id })));
+    contest.questions = created.map((question) => question._id);
+    contest.maxMarks = created.reduce((sum, question) => sum + Number(question.points || 0), 0);
+    await contest.save();
+  } catch (error) {
+    await Promise.all([Question.deleteMany({ sourceContest: contest._id }), Contest.deleteOne({ _id: contest._id })]);
+    throw error;
+  }
+  await contest.populate('createdBy', 'name username avatarUrl');
+  res.status(201).json({ message: 'Your contest has been published to the community.', contest });
+}));
 
 router.get('/', asyncHandler(async (req, res) => {
   const filter = {};
