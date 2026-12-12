@@ -129,3 +129,57 @@ test('space-themed responsive UI includes the shared workspace, analytics and co
   assert.doesNotMatch(css, /box-shadow/i);
   assert.doesNotMatch(css, /mathforces-grid-background/);
 });
+
+test('contest hosts can attach problem PDFs and images, and participants can attach files per problem', async () => {
+  const [frontend, contests, files, question, submission, storage, attachmentHelper] = await Promise.all([
+    readFile(new URL('../../public/app.js', import.meta.url), 'utf8'),
+    readFile(new URL('../src/routes/contests.js', import.meta.url), 'utf8'),
+    readFile(new URL('../src/routes/files.js', import.meta.url), 'utf8'),
+    readFile(new URL('../src/models/Question.js', import.meta.url), 'utf8'),
+    readFile(new URL('../src/models/Submission.js', import.meta.url), 'utf8'),
+    readFile(new URL('../src/utils/localFiles.js', import.meta.url), 'utf8'),
+    readFile(new URL('../src/utils/contestAttachments.js', import.meta.url), 'utf8'),
+  ]);
+  assert.match(frontend, /name="problemAttachments"/);
+  assert.match(frontend, /questionAttachmentCounts/);
+  assert.match(frontend, /data-question-id/);
+  assert.match(frontend, /You can write your answer, upload a PDF\/image, or do both/);
+  assert.match(contests, /contestUpload/);
+  assert.match(contests, /storeContestAttachment/);
+  assert.match(contests, /attachmentMap/);
+  assert.match(question, /storageKey: String/);
+  assert.match(submission, /question: \{ type: mongoose\.Schema\.Types\.ObjectId, ref: 'Question'/);
+  assert.match(storage, /storeLocalImage/);
+  assert.match(attachmentHelper, /catch \(cloudError\)/);
+  assert.match(attachmentHelper, /storeLocalImage\(file/);
+  assert.match(files, /contest-questions/);
+  assert.match(files, /resolveStoredImage/);
+});
+
+test('PDF attachments are stored locally while images use Cloudinary with local fallback', async () => {
+  const helper = await readFile(new URL('../src/utils/contestAttachments.js', import.meta.url), 'utf8');
+  const storage = await readFile(new URL('../src/utils/localFiles.js', import.meta.url), 'utf8');
+  assert.match(helper, /detected\.format === 'pdf'\) return storePdf/);
+  assert.match(helper, /uploadBuffer/);
+  assert.match(helper, /storeLocalImage/);
+  assert.match(storage, /PDF_STORAGE_DIR/);
+  assert.match(storage, /UPLOAD_STORAGE_DIR/);
+});
+
+
+test('admin contest review displays participant PDF and image attachments per problem', async () => {
+  const [frontend, admin, files, app] = await Promise.all([
+    readFile(new URL('../../public/app.js', import.meta.url), 'utf8'),
+    readFile(new URL('../src/routes/admin.js', import.meta.url), 'utf8'),
+    readFile(new URL('../src/routes/files.js', import.meta.url), 'utf8'),
+    readFile(new URL('../src/app.js', import.meta.url), 'utf8'),
+  ]);
+  assert.match(frontend, /adminSubmissionAttachments\(sub,id\(a\.question\)\)/);
+  assert.match(frontend, /Uploaded answer attachments/);
+  assert.match(frontend, /admin-submission-pdf-preview/);
+  assert.match(frontend, /admin-submission-image-link/);
+  assert.match(frontend, /api\/files\/submissions/);
+  assert.match(admin, /populate\('attachments\.question', 'title points'\)/);
+  assert.match(files, /canReviewSubmissions\(req\.user\)/);
+  assert.match(app, /frameSrc: \[\"'self'\", 'https:\/\/accounts\.google\.com'\]/);
+});

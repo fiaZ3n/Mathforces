@@ -5,24 +5,54 @@ import Question from '../models/Question.js';
 import Submission from '../models/Submission.js';
 import Notification from '../models/Notification.js';
 import { protect } from '../middleware/auth.js';
-import { upload } from '../middleware/upload.js';
+import { contestUpload, submissionUpload } from '../middleware/upload.js';
 import asyncHandler from '../middleware/asyncHandler.js';
-import { uploadBuffer } from '../utils/cloudinaryUpload.js';
-import { storePdf } from '../utils/localFiles.js';
-import cloudinary from '../config/cloudinary.js';
+import { storeContestAttachment, cleanupContestAttachments } from '../utils/contestAttachments.js';
+import { detectUploadedFile } from '../utils/localFiles.js';
 import { submissionWindowStatus } from '../utils/deadline.js';
 
 const router = express.Router();
 
 const hostContestLimit = rateLimit({ windowMs: 60 * 60 * 1000, limit: 6, standardHeaders: true, legacyHeaders: false, message: { message: 'Contest creation limit reached. Please try again later.' } });
 
-router.post('/', hostContestLimit, protect, asyncHandler(async (req, res) => {
-  const { title, description, kind, startAt, durationMinutes, isRated, questions = [] } = req.body || {};
+function parseJsonField(value, fallback, label) {
+  if (value === undefined || value === null || value === '') return fallback;
+  if (typeof value !== 'string') return value;
+  try { return JSON.parse(value); } catch { throw Object.assign(new Error(`${label} must be valid JSON.`), { status: 400 }); }
+}
+
+function truthy(value) {
+  return value === true || value === 'true' || value === '1' || value === 1 || value === 'on';
+}
+
+function getQuestionAttachmentCounts(value, questions, fileCount) {
+  const counts = parseJsonField(value, questions.map(() => 0), 'Question attachment map');
+  if (!Array.isArray(counts) || counts.length !== questions.length || counts.some((count) => !Number.isInteger(Number(count)) || Number(count) < 0 || Number(count) > 12)) {
+    throw Object.assign(new Error('Question attachment map is invalid.'), { status: 400 });
+  }
+  if (counts.reduce((sum, count) => sum + Number(count), 0) !== fileCount) {
+    throw Object.assign(new Error('Some question attachments could not be matched to their problem. Please reselect the files and try again.'), { status: 400 });
+  }
+  return counts.map(Number);
+}
+
+router.post('/', hostContestLimit, protect, contestUpload, asyncHandler(async (req, res) => {
+  if (req.user.role !== 'admin' && req.user.emailVerified === false) return res.status(403).json({ message: 'Verify your email address before hosting a contest.' });
+  const { title, description, kind, startAt, durationMinutes, isRated } = req.body || {};
+  const questions = parseJsonField(req.body?.questions, [], 'Questions');
+  if (!Array.isArray(questions) || questions.length < 1 || questions.length > 30) {
+    return res.status(400).json({ message: 'A contest must contain between 1 and 30 problems.' });
+  }
+  const files = req.files?.questionAttachments || [];
+  const totalBytes = files.reduce((sum, file) => sum + Number(file.size || 0), 0);
+  if (totalBytes > 48 * 1024 * 1024) return res.status(413).json({ message: 'Question attachments exceed the 48 MB total upload limit.' });
+  const attachmentCounts = getQuestionAttachmentCounts(req.body?.questionAttachmentCounts, questions, files.length);
+
   if (typeof title !== 'string' || title.trim().length < 4 || title.trim().length > 160) {
     return res.status(400).json({ message: 'Contest title must be between 4 and 160 characters.' });
   }
   if (!startAt || !Number.isFinite(Number(durationMinutes)) || Number(durationMinutes) < 1 || Number(durationMinutes) > 1440) {
-    return res.status(400).json({ message: 'Choose a valid future start time and a duration between 1 and 1,440 minutes.' });
+    return res.status(400).json({ message: 'Choose a valid start time and a duration between 1 and 1,440 minutes.' });
   }
   const startDate = new Date(startAt);
   if (Number.isNaN(startDate.getTime()) || startDate <= new Date()) {
@@ -31,6 +61,7 @@ router.post('/', hostContestLimit, protect, asyncHandler(async (req, res) => {
   if (!Array.isArray(questions) || questions.length < 1 || questions.length > 30) {
     return res.status(400).json({ message: 'A contest must contain between 1 and 30 problems.' });
   }
+
   const normalized = [];
   for (const [index, raw] of questions.entries()) {
     const q = raw || {};
@@ -38,8 +69,8 @@ router.post('/', hostContestLimit, protect, asyncHandler(async (req, res) => {
     const statement = String(q.statement || '').trim();
     const type = q.type === 'mcq' ? 'mcq' : 'written';
     const points = Number(q.points ?? 100);
-    if (!qTitle || qTitle.length > 180 || !statement || statement.length > 15000 || !Number.isFinite(points) || points < 1 || points > 100000) {
-      return res.status(400).json({ message: `Problem ${index + 1} has invalid title, statement, or points.` });
+    if (!qTitle || qTitle.length > 180 || statement.length > 15000 || (!statement && attachmentCounts[index] === 0) || !Number.isFinite(points) || points < 1 || points > 100000) {
+      return res.status(400).json({ message: `Problem ${index + 1} needs a title, valid points, and either written statement text or at least one PDF/image attachment.` });
     }
     const options = type === 'mcq' && Array.isArray(q.options) ? q.options.map((option) => ({ label: String(option?.label || '').trim().toUpperCase(), text: String(option?.text || '').trim() })).filter((option) => /^[A-H]$/.test(option.label) && option.text).slice(0, 8) : [];
     const correctOption = type === 'mcq' ? String(q.correctOption || '').trim().toUpperCase() : '';
@@ -48,25 +79,42 @@ router.post('/', hostContestLimit, protect, asyncHandler(async (req, res) => {
     }
     normalized.push({ title: qTitle, statement, type, options, correctOption, topic: String(q.topic || 'General').trim().slice(0, 80) || 'General', difficulty: ['Easy', 'Medium', 'Hard'].includes(q.difficulty) ? q.difficulty : 'Medium', points });
   }
+
+  // Inspect file signatures before creating any database records.
+  for (const file of files) detectUploadedFile(file);
+
   const contest = await Contest.create({
     title: title.trim(), description: String(description || '').slice(0, 5000),
     kind: ['contest', 'exam', 'event'].includes(kind) ? kind : 'contest',
-    startAt: startDate, durationMinutes: Number(durationMinutes), isRated: Boolean(isRated),
+    startAt: startDate, durationMinutes: Number(durationMinutes), isRated: truthy(isRated),
     createdBy: req.user._id, status: 'scheduled', resultsStatus: 'not_started',
   });
+  const persistedFiles = [];
   try {
     const created = await Question.insertMany(normalized.map((q) => ({ ...q, source: contest.title, sourceContest: contest._id, createdBy: req.user._id })));
+    let fileCursor = 0;
+    for (let questionIndex = 0; questionIndex < created.length; questionIndex += 1) {
+      const question = created[questionIndex];
+      const count = attachmentCounts[questionIndex];
+      for (let fileIndex = 0; fileIndex < count; fileIndex += 1) {
+        const file = files[fileCursor++];
+        const record = await storeContestAttachment(file, 'contest-questions', question._id, fileIndex);
+        persistedFiles.push(record);
+        question.attachments.push(record);
+      }
+      if (count) await question.save();
+    }
     contest.questions = created.map((question) => question._id);
     contest.maxMarks = created.reduce((sum, question) => sum + Number(question.points || 0), 0);
     await contest.save();
   } catch (error) {
+    await cleanupContestAttachments(persistedFiles);
     await Promise.all([Question.deleteMany({ sourceContest: contest._id }), Contest.deleteOne({ _id: contest._id })]);
     throw error;
   }
   await contest.populate('createdBy', 'name username avatarUrl');
-  res.status(201).json({ message: 'Your contest has been published to the community.', contest });
+  res.status(201).json({ message: 'Your contest and question attachments have been published to the community.', contest });
 }));
-
 router.get('/', asyncHandler(async (req, res) => {
   const filter = {};
   if (req.query.kind && ['contest', 'exam', 'event'].includes(req.query.kind)) filter.kind = req.query.kind;
@@ -111,7 +159,9 @@ router.get('/:id', protect, asyncHandler(async (req, res) => {
   const hasStarted = Date.now() >= new Date(contest.startAt).getTime();
   const isParticipant = contest.participants.some((id) => id.toString() === req.user._id.toString());
   const hasEnded = Date.now() >= new Date(contest.startAt).getTime() + contest.durationMinutes * 60_000;
-  const canViewQuestions = hasEnded || (hasStarted && isParticipant);
+  const isHost = String(contest.createdBy?._id || contest.createdBy) === String(req.user._id);
+  const isAdmin = req.user.role === 'admin';
+  const canViewQuestions = isHost || isAdmin || hasEnded || (hasStarted && isParticipant);
   safeContest.questionCount = contest.questions.length;
   safeContest.questionsLocked = !canViewQuestions;
   safeContest.questions = canViewQuestions ? contest.questions.map((q) => {
@@ -121,7 +171,7 @@ router.get('/:id', protect, asyncHandler(async (req, res) => {
       for (let index = options.length - 1; index > 0; index -= 1) { const swap = Math.floor(Math.random() * (index + 1)); [options[index], options[swap]] = [options[swap], options[index]]; }
       options = options.map((option, index) => ({ key: String(option.label), label: String.fromCharCode(65 + index), text: option.text }));
     }
-    return { _id: q._id, title: q.title, statement: q.statement, type: q.type, options, topic: q.topic, difficulty: q.difficulty, points: q.points };
+    return { _id: q._id, title: q.title, statement: q.statement, type: q.type, options, topic: q.topic, difficulty: q.difficulty, points: q.points, attachments: (q.attachments || []).map((file) => ({ url: file.url, name: file.name, format: file.format, mimeType: file.mimeType, bytes: file.bytes })) };
   }) : [];
   res.json({ contest: safeContest });
 }));
@@ -138,7 +188,7 @@ router.post('/:id/join', protect, asyncHandler(async (req, res) => {
   res.json({ message: 'Registration confirmed.', contestId: contest._id });
 }));
 
-router.post('/:id/submit', protect, upload.array('attachments', 12), asyncHandler(async (req, res) => {
+router.post('/:id/submit', protect, submissionUpload, asyncHandler(async (req, res) => {
   const contest = await Contest.findById(req.params.id);
   if (!contest) return res.status(404).json({ message: 'Contest not found.' });
   const windowStatus = submissionWindowStatus({ startAt: contest.startAt, durationMinutes: contest.durationMinutes });
@@ -155,40 +205,55 @@ router.post('/:id/submit', protect, upload.array('attachments', 12), asyncHandle
     text: String(answer.text || '').slice(0, 20000),
     selectedOption: String(answer.selectedOption || '').slice(0, 200),
   }));
-  if (!normalizedAnswers.some((answer) => answer.text.trim() || answer.selectedOption) && !(req.files || []).length) {
-    return res.status(400).json({ message: 'Write an answer or attach a photo/PDF before submitting.' });
-  }
-  const attachments = [];
-  for (const file of req.files || []) if (file.mimetype === 'application/pdf' && file.buffer.subarray(0, 5).toString('ascii') !== '%PDF-') return res.status(400).json({ message: `${file.originalname} is not a valid PDF.` });
-  for (const file of req.files || []) {
-    if (file.mimetype === 'application/pdf') attachments.push({ pendingLocalFile: file, name: file.originalname, format: 'pdf', resourceType: 'raw', storage: 'local', bytes: file.size });
-    else attachments.push({ ...(await uploadBuffer(file, 'submissions')), storage: 'cloudinary' });
-  }
-  const finalWindowStatus = submissionWindowStatus({ startAt: contest.startAt, durationMinutes: contest.durationMinutes });
-  if (finalWindowStatus !== 'open' || contest.status === 'ended') {
-    await Promise.all(attachments.filter((attachment) => attachment.storage === 'cloudinary' && attachment.publicId).map((attachment) => cloudinary.uploader.destroy(attachment.publicId, { resource_type: attachment.resourceType || 'image' }).catch(() => {})));
-    return res.status(400).json({ message: 'The deadline passed while your files were uploading. Your submission was not accepted.' });
-  }
-  let submission = await Submission.findOne({ contest: contest._id, participant: req.user._id });
-  if (!submission) submission = new Submission({ contest: contest._id, participant: req.user._id });
-  submission.answers = normalizedAnswers;
-  submission.status = 'submitted';
-  submission.submittedAt = new Date();
-  submission.maxMarks = contest.maxMarks;
-  if (attachments.length) {
-    const savedAttachments = [];
-    for (let index = 0; index < attachments.length; index += 1) {
-      const entry = attachments[index];
-      if (entry.pendingLocalFile) savedAttachments.push(await storePdf(entry.pendingLocalFile, 'submissions', submission._id, index));
-      else savedAttachments.push(entry);
-    }
-    submission.attachments = savedAttachments;
-  }
-  await submission.save();
-  await Notification.create({ recipient: req.user._id, title: 'Submission received', message: `Your answers for ${contest.title} have been received.`, type: 'submission', href: '/submissions' });
-  res.status(201).json({ message: 'Your submission has been received.', submissionId: submission._id, submittedAt: submission.submittedAt });
-}));
+  const files = req.files || [];
+  const totalBytes = files.reduce((sum, file) => sum + Number(file.size || 0), 0);
+  if (totalBytes > 48 * 1024 * 1024) return res.status(413).json({ message: 'Submission attachments exceed the 48 MB total upload limit.' });
+  const answered = normalizedAnswers.some((answer) => answer.text.trim() || answer.selectedOption);
+  if (!answered && files.length === 0) return res.status(400).json({ message: 'Write an answer or attach a photo/PDF before submitting.' });
 
+  let attachmentMap = [];
+  try { attachmentMap = parseJsonField(req.body.attachmentMap, [], 'Attachment map'); } catch (error) { return res.status(400).json({ message: error.message }); }
+  if (!Array.isArray(attachmentMap)) return res.status(400).json({ message: 'Attachment map must be a list.' });
+  const fileToQuestion = new Map();
+  for (const entry of attachmentMap) {
+    const fileIndex = Number(entry?.fileIndex);
+    const questionId = String(entry?.questionId || '');
+    if (!Number.isInteger(fileIndex) || fileIndex < 0 || fileIndex >= files.length || !allowedQuestions.has(questionId) || fileToQuestion.has(fileIndex)) {
+      return res.status(400).json({ message: 'An uploaded file is linked to an invalid problem.' });
+    }
+    fileToQuestion.set(fileIndex, questionId);
+  }
+  for (const file of files) detectUploadedFile(file);
+
+  const existing = await Submission.findOne({ contest: contest._id, participant: req.user._id });
+  const submission = existing || new Submission({ contest: contest._id, participant: req.user._id });
+  const storedAttachments = [];
+  try {
+    for (let index = 0; index < files.length; index += 1) {
+      const record = await storeContestAttachment(files[index], 'submissions', submission._id, index);
+      const questionId = fileToQuestion.get(index);
+      storedAttachments.push({ ...record, question: questionId || null });
+    }
+    const finalWindowStatus = submissionWindowStatus({ startAt: contest.startAt, durationMinutes: contest.durationMinutes });
+    if (finalWindowStatus !== 'open' || contest.status === 'ended') {
+      await cleanupContestAttachments(storedAttachments);
+      return res.status(400).json({ message: 'The deadline passed while your files were uploading. Your submission was not accepted.' });
+    }
+    const oldAttachments = files.length ? (submission.attachments || []).map((file) => file.toObject?.() || file) : [];
+    submission.answers = normalizedAnswers;
+    submission.status = 'submitted';
+    submission.submittedAt = new Date();
+    submission.maxMarks = contest.maxMarks;
+    if (files.length) submission.attachments = storedAttachments;
+    await submission.save();
+    if (files.length) await cleanupContestAttachments(oldAttachments);
+  } catch (error) {
+    await cleanupContestAttachments(storedAttachments);
+    throw error;
+  }
+  await Notification.create({ recipient: req.user._id, title: 'Submission received', message: `Your answers for ${contest.title} have been received.`, type: 'submission', href: '/submissions' });
+  res.status(201).json({ message: 'Your written answers and attachments have been received.', submissionId: submission._id, submittedAt: submission.submittedAt });
+}));
 router.get('/:id/standings', asyncHandler(async (req, res) => {
   const contest = await Contest.findById(req.params.id);
   if (!contest) return res.status(404).json({ message: 'Contest not found.' });

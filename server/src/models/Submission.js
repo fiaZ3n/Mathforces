@@ -15,8 +15,10 @@ const fileSchema = new mongoose.Schema({
   format: String,
   resourceType: String,
   bytes: Number,
-  storage: String,
+  storage: { type: String, enum: ['local', 'cloudinary'] },
   storageKey: String,
+  mimeType: String,
+  question: { type: mongoose.Schema.Types.ObjectId, ref: 'Question', default: null },
 }, { _id: false });
 
 const submissionSchema = new mongoose.Schema({

@@ -75,7 +75,7 @@ router.patch('/contests/:id', asyncHandler(async (req, res) => {
 router.get('/contests/:id/submissions', asyncHandler(async (req, res) => {
   const contest = await Contest.findById(req.params.id).populate('questions', 'title points');
   if (!contest) return res.status(404).json({ message: 'Event not found.' });
-  const submissions = await Submission.find({ contest: contest._id }).populate('participant', 'name username email avatarUrl').populate('answers.question', 'title points').sort({ submittedAt: 1 });
+  const submissions = await Submission.find({ contest: contest._id }).populate('participant', 'name username email avatarUrl').populate('answers.question', 'title points').populate('attachments.question', 'title points').sort({ submittedAt: 1 });
   res.json({ contest, submissions });
 }));
 
