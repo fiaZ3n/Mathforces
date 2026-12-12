@@ -189,7 +189,7 @@ body.workspace-active>.topbar,body.workspace-active>.footer{display:none}
 .sidebar-promo strong{font:700 18px/1.2 Manrope,sans-serif}
 .sidebar-promo>span{font-size:10px;color:#b4bac4;margin-top:6px}
 .sidebar-account{display:flex;align-items:center;justify-content:space-between;gap:7px;padding:13px 14px;border-top:1px solid var(--line);min-height:70px}
-.sidebar-account>a{display:flex;align-items:center;gap:10px;min-width:0;flex:1}
+.sidebar-account>a{display:flex;align-items:center;gap:10px;min-width:0;}
 .sidebar-account .avatar{width:37px;height:37px}
 .sidebar-account b,.sidebar-account small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:130px}
 .sidebar-account b{font-size:11px}
@@ -533,7 +533,7 @@ body.workspace-active>.topbar,body.workspace-active>.footer{display:none}
 :root{--sidebar:238px;--sidebar-compact:76px;--topbar:70px}
 .sidebar-scroll{overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:none;-ms-overflow-style:none;padding:14px 12px 10px}
 .sidebar-scroll::-webkit-scrollbar,.workspace-sidebar::-webkit-scrollbar{display:none;width:0;height:0}
-.workspace-sidebar{overflow:hidden}
+.workspace-sidebar{overflow:hidden;border:none}
 .sidebar-group{margin-bottom:13px}
 .sidebar-label{padding-bottom:6px;font-size:8px;letter-spacing:1.55px}
 .sidebar-link{min-height:39px;margin:2px 0;padding:8px 11px;gap:11px;font-size:12px;border-radius:10px}
