@@ -4,7 +4,9 @@
   "private": true,
   "type": "module",
   "description": "Mathforces - a single-service Node.js mathematics platform with a vanilla JavaScript frontend.",
-  "engines": { "node": ">=20.0.0" },
+  "engines": {
+    "node": ">=22.0.0"
+  },
   "scripts": {
     "start": "node server/src/server.js",
     "dev": "node --watch server/src/server.js",
