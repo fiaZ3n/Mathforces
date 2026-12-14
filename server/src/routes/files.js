@@ -16,7 +16,7 @@ const mimeByExtension = {
   webp: 'image/webp', gif: 'image/gif', heic: 'image/heic',
 };
 const isAdmin = (user) => user?.role === 'admin';
-const canReviewSubmissions = (user) => isAdmin(user) || user?.permissions?.includes('submissions.grade');
+const canReviewSubmissions = (user) => isAdmin(user) || user?.permissions?.includes('submissions.grade') || user?.permissions?.includes('contests.manage');
 const canManageContestFiles = (user) => isAdmin(user) || user?.permissions?.includes('contests.manage') || user?.permissions?.includes('submissions.grade');
 const sameId = (a, b) => String(a?._id || a || '') === String(b?._id || b || '');
 
@@ -55,6 +55,17 @@ router.get('/contest-questions/:questionId/:index', protect, asyncHandler(async 
   const hasEnded = Date.now() >= new Date(contest.startAt).getTime() + Number(contest.durationMinutes) * 60_000;
   if (!canManageContestFiles(req.user) && !isHost && !(isParticipant && (hasStarted || hasEnded))) return res.status(404).json({ message: 'File not found.' });
   const record = question.attachments[index];
+  if (!record) return res.status(404).json({ message: 'File not found.' });
+  return streamRecord(res, record);
+}));
+
+
+router.get('/contest-solutions/:contestId/:index', asyncHandler(async (req, res) => {
+  const index = Number(req.params.index);
+  if (!Number.isInteger(index) || index < 0 || index > 11) return res.status(400).json({ message: 'Invalid file index.' });
+  const contest = await Contest.findById(req.params.contestId).select('status solutionPublishedAt officialSolutionAttachments');
+  if (!contest || contest.status !== 'ended' || !contest.solutionPublishedAt) return res.status(404).json({ message: 'File not found.' });
+  const record = contest.officialSolutionAttachments?.[index];
   if (!record) return res.status(404).json({ message: 'File not found.' });
   return streamRecord(res, record);
 }));

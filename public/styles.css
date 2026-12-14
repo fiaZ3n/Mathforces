@@ -697,3 +697,28 @@ body.sidebar-collapsed .workspace-content{padding-left:clamp(18px,2.4vw,36px);pa
 .admin-submission-attachments:has(.admin-submission-pdf-preview){grid-column:1/-1}
 .admin-attachment-unavailable{display:flex;flex-direction:column;gap:5px;padding:12px;border:1px dashed var(--line,rgba(255,255,255,.2));border-radius:8px;overflow-wrap:anywhere}
 @media(max-width:700px){.admin-submission-pdf-preview{height:300px}.admin-submission-files-grid{grid-template-columns:1fr}}
+
+/* Contest lifecycle: answer-entry, host review, archive and published answer key. */
+.contest-submit-panel{position:sticky;bottom:14px;z-index:2;margin-top:16px;padding:16px;border:1px solid rgba(182,157,222,.32);background:rgba(13,15,21,.97);backdrop-filter:blur(12px)}
+.contest-submit-panel h3{margin:0 0 6px;font-size:16px}
+.contest-submit-panel p{margin:0 0 12px;font-size:12px;line-height:1.6}
+.contest-workspace-question .field{margin-top:14px}
+.contest-workspace-question textarea{min-height:110px}
+.contest-workspace-question input[type=file]{width:100%;max-width:100%;padding:10px;border:1px dashed var(--line);border-radius:9px;background:rgba(255,255,255,.025)}
+.contest-archive-row{align-items:flex-start}
+.contest-archive-row>div:first-child{min-width:0;flex:1}
+.contest-archive-row p{font-size:12px;line-height:1.65}
+.contest-archive-row .list-actions{flex-wrap:wrap}
+.official-solution-panel,.official-solution-editor{margin-top:16px;padding:clamp(14px,2vw,22px)}
+.official-solution-panel h2,.official-solution-editor h2{margin:7px 0 9px}
+.official-solution-panel .problem-statement{white-space:pre-wrap;line-height:1.8}
+.official-solution-files{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:12px;margin-top:14px}
+.official-solution-image,.official-solution-file{display:flex;flex-direction:column;gap:9px;min-width:0;padding:12px;border:1px solid var(--line);border-radius:11px;background:rgba(255,255,255,.025);color:var(--text);text-decoration:none}
+.official-solution-image img{display:block;width:100%;max-height:340px;object-fit:contain;border-radius:8px;background:#080a0f}
+.official-solution-image span,.official-solution-file span{font-size:12px;overflow-wrap:anywhere}
+.official-solution-file iframe{display:block;width:100%;height:390px;border:1px solid var(--line);border-radius:8px;background:#11141a}
+.admin-answer-review{padding:14px;margin:12px 0;border:1px solid var(--line);background:rgba(255,255,255,.018)}
+.admin-answer-review .field{margin-top:12px}
+.host-grade-form{padding:16px}
+.host-grade-form>.button{margin-top:14px}
+@media(max-width:720px){.contest-submit-panel{position:static}.official-solution-file iframe{height:300px}.contest-archive-row{flex-direction:column}.contest-archive-row>.list-actions{width:100%}}

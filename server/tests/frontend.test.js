@@ -68,7 +68,7 @@ test('SEO routes and crawlable homepage fallback are wired into Express HTML', a
   assert.match(routes, /sitemap\.xml/);
   assert.match(routes, /robots\.txt/);
   assert.match(contestRoutes, /router\.get\('\/public\/:id'/);
-  assert.match(browser, /api\('\/contests\/public\/'\+cid\)/);
+  assert.match(browser, /api\('\/contests\/public\/'\s*\+\s*cid\)/);
 });
 
 
@@ -143,7 +143,7 @@ test('contest hosts can attach problem PDFs and images, and participants can att
   assert.match(frontend, /name="problemAttachments"/);
   assert.match(frontend, /questionAttachmentCounts/);
   assert.match(frontend, /data-question-id/);
-  assert.match(frontend, /You can write your answer, upload a PDF\/image, or do both/);
+  assert.match(frontend, /write your answer, attach a PDF\/image, or combine both/i);
   assert.match(contests, /contestUpload/);
   assert.match(contests, /storeContestAttachment/);
   assert.match(contests, /attachmentMap/);
