@@ -12,6 +12,7 @@ import { protect, requireAdmin } from '../middleware/auth.js';
 import asyncHandler from '../middleware/asyncHandler.js';
 import { publishContribution } from '../utils/contestLifecycle.js';
 import { contestPoints, recalculateLeaderboard } from '../utils/leaderboard.js';
+import { cleanupContestAttachments } from '../utils/contestAttachments.js';
 
 const router = express.Router();
 router.use(protect, requireAdmin);
@@ -60,6 +61,51 @@ router.post('/contests', asyncHandler(async (req, res) => {
   await contest.save();
   await audit(req, 'contest.create', 'contest', contest._id, `Created ${contest.kind}: ${contest.title}`);
   res.status(201).json({ contest });
+}));
+
+
+router.post('/contests/:id/cancel', asyncHandler(async (req, res) => {
+  const contest = await Contest.findById(req.params.id);
+  if (!contest) return res.status(404).json({ message: 'Contest not found.' });
+  const endsAt = new Date(new Date(contest.startAt).getTime() + Number(contest.durationMinutes) * 60_000);
+  if (endsAt <= new Date() && contest.status !== 'ended') {
+    contest.status = 'ended';
+    if (contest.resultsStatus === 'not_started') contest.resultsStatus = 'in_review';
+    await contest.save();
+  }
+  if (contest.status === 'ended' || contest.resultsStatus === 'published') return res.status(400).json({ message: 'An ended or results-published contest cannot be cancelled.' });
+  if (contest.status === 'cancelled') return res.status(400).json({ message: 'This contest is already cancelled.' });
+  contest.status = 'cancelled';
+  contest.cancelledAt = new Date();
+  contest.cancelledBy = req.user._id;
+  contest.cancellationReason = String(req.body?.reason || '').trim().slice(0, 500);
+  await contest.save();
+  await audit(req, 'contest.cancel', 'contest', contest._id, `Cancelled contest: ${contest.title}`, { reason: contest.cancellationReason });
+  if (contest.participants?.length) await Notification.insertMany(contest.participants.map((recipient) => ({ recipient, title: 'Contest cancelled', message: `${contest.title} has been cancelled.${contest.cancellationReason ? ` Reason: ${contest.cancellationReason}` : ''}`, type: 'contest', href: `/app/contests/${contest._id}` })));
+  res.json({ message: 'Contest cancelled.', contest });
+}));
+
+router.delete('/contests/:id', asyncHandler(async (req, res) => {
+  const contest = await Contest.findById(req.params.id);
+  if (!contest) return res.status(404).json({ message: 'Contest not found.' });
+  const [questions, submissions] = await Promise.all([
+    Question.find({ _id: { $in: contest.questions } }).select('attachments'),
+    Submission.find({ contest: contest._id }).select('attachments'),
+  ]);
+  const files = [
+    ...(contest.officialSolutionAttachments || []).map((file) => file.toObject?.() || file),
+    ...questions.flatMap((question) => (question.attachments || []).map((file) => file.toObject?.() || file)),
+    ...submissions.flatMap((submission) => (submission.attachments || []).map((file) => file.toObject?.() || file)),
+  ];
+  await cleanupContestAttachments(files);
+  await Promise.all([
+    Submission.deleteMany({ contest: contest._id }),
+    Question.deleteMany({ _id: { $in: contest.questions } }),
+    Notification.deleteMany({ href: { $regex: String(contest._id).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') } }),
+    Contest.deleteOne({ _id: contest._id }),
+  ]);
+  await audit(req, 'contest.delete', 'contest', contest._id, `Deleted contest and associated files: ${contest.title}`);
+  res.json({ message: 'Contest and its associated submissions and attachments were deleted.' });
 }));
 
 router.patch('/contests/:id', asyncHandler(async (req, res) => {

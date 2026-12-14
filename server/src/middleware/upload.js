@@ -29,4 +29,5 @@ function limitMultipartRequest(req, res, next) {
 
 export const contestUpload = [limitMultipartRequest, baseUpload.fields([{ name: 'questionAttachments', maxCount: 12 }])];
 export const submissionUpload = [limitMultipartRequest, baseUpload.array('attachments', 12)];
+export const solutionUpload = [limitMultipartRequest, baseUpload.fields([{ name: 'solutionAttachments', maxCount: 12 }])];
 export const upload = baseUpload;
